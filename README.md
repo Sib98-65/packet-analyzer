@@ -2,6 +2,8 @@
 
 A command-line network packet sniffer and analyzer built with Python and Scapy. Captures live network traffic, displays it in a real-time terminal dashboard, and exports session data with summary statistics.
 
+!\[Demo](Demo.gif)
+
 Built as a portfolio project to demonstrate practical networking, Python, and cybersecurity fundamentals.
 
 \---
@@ -52,7 +54,7 @@ cd packet-analyzer
 # Create and activate a virtual environment
 python3 -m venv venv
 source venv/Scripts/activate    # Git Bash on Windows
-# venv\\Scripts\\activate          # Windows CMD
+# venv\\\\\\\\\\\\\\\\Scripts\\\\\\\\\\\\\\\\activate          # Windows CMD
 # source venv/bin/activate       # macOS/Linux
 
 # Install dependencies
@@ -134,6 +136,25 @@ packet-analyzer/
 ├── requirements.txt    # Python dependencies
 ├── .gitignore
 └── README.md
+```
+
+## How It Works
+
+```
+Network Interface (Npcap/libpcap)
+        |
+        v
+   Scapy sniff()  --->  BPF filter (protocol)
+        |
+        v
+  Packet Parser (IP / ports / protocol / size)
+        |
+        +--->  Rich Live Table (real-time display)
+        +--->  pandas DataFrame  --->  CSV export
+        +--->  Per-source-IP feature aggregation
+                      |
+                      v
+            Isolation Forest (anomaly detection)
 ```
 
 \---
