@@ -17,6 +17,7 @@ Built as a portfolio project to demonstrate practical networking, Python, and cy
 * **Session summary statistics** — protocol breakdown, top talkers, total data captured
 * **Graceful interrupt handling** — Ctrl+C mid-capture still saves data and shows a summary
 * **Anomaly detection** using scikit-learn (Isolation Forest) to flag source IPs showing potential port-scan or traffic-burst behavior
+* **Traffic direction awareness** — classifies each packet as outbound, inbound, or internal, so alerts distinguish a local device uploading from an external server streaming to you
 
 \---
 
