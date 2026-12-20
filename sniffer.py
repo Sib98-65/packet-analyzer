@@ -7,6 +7,8 @@ from rich.console import Console
 from rich.table import Table
 from rich.live import Live
 from rich.panel import Panel
+import ipaddress
+import socket
 
 MIN_PACKETS_PER_HOST = 5   # hosts with fewer packets are too little data to judge
 MIN_HOST = 5               # need enough hosts to define what "normal" looks like
@@ -14,6 +16,55 @@ MIN_HOST = 5               # need enough hosts to define what "normal" looks lik
 # Initialize the Rich Console objects. Console handles styled text printing to the terminal.
 console = Console()
 console_err = Console(stderr=True)
+MIN_PACKETS_PER_HOST = 5
+
+# Ranges that count as "inside" your network: private IPv4, link-local, IPv6 unique-local.
+PRIVATE_NETWORKS = [ipaddress.ip_network(n) for n in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+    "169.254.0.0/16", "fe80::/10", "fc00::/7",
+)]
+
+
+def build_local_networks():
+    """Private ranges, plus this machine's own IPv6 /64 prefix.
+    A home IPv6 address looks 'public' but is really on your LAN, so we add its prefix."""
+    nets = list(PRIVATE_NETWORKS)
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None):
+            addr = ipaddress.ip_address(info[4][0].split("%")[0])
+            if addr.version == 6 and addr.is_global:
+                nets.append(ipaddress.ip_network(f"{addr}/64", strict=False))
+    except (OSError, ValueError):
+        pass  # detection is best-effort; IPv6 may then be labeled "external"
+    return nets
+
+
+LOCAL_NETWORKS = build_local_networks()
+
+
+def is_local(ip_str):
+    """True if the address is inside your network (or local multicast/loopback)."""
+    try:
+        addr = ipaddress.ip_address(ip_str.split("%")[0])
+    except ValueError:
+        return False
+    if addr.is_multicast or addr.is_loopback:
+        return True
+    return any(addr in net for net in LOCAL_NETWORKS)
+
+
+def classify_direction(src_ip, dst_ip):
+    """Label a packet: outbound, inbound, internal, external, or n/a."""
+    if src_ip == "N/A" or dst_ip == "N/A":
+        return "n/a"
+    src_local, dst_local = is_local(src_ip), is_local(dst_ip)
+    if src_local and dst_local:
+        return "internal"
+    if src_local:
+        return "outbound"
+    if dst_local:
+        return "inbound"
+    return "external"
 
 def show_summary_and_export(captured_data, export_file=None, detect_anomalies=False):
     """
@@ -51,7 +102,13 @@ def show_summary_and_export(captured_data, export_file=None, detect_anomalies=Fa
     for proto, count in proto_counts.items():
         percentage = (count / total_packets) * 100
         summary_text.append(f"  • {proto}: [cyan]{count}[/cyan] ({percentage:.1f}%)")
-
+        
+    direction_counts = Counter(pkt["direction"] for pkt in captured_data)
+    summary_text.append("\n[bold magenta]Traffic Direction:[/bold magenta]")
+    for d in ("outbound", "inbound", "internal", "external"):
+        if direction_counts.get(d):
+            summary_text.append(f"  • {d}: [cyan]{direction_counts[d]}[/cyan]")
+            
     summary_text.append("\n[bold magenta]Top 5 Talkers (Source IPs):[/bold magenta]")
     if top_talkers:
         for idx, (ip, count) in enumerate(top_talkers, 1):
@@ -146,6 +203,7 @@ def show_summary_and_export(captured_data, export_file=None, detect_anomalies=Fa
                     # -1 indicates an anomaly/outlier flagged by Isolation Forest
                     if pred == -1:
                         ip = ip_list[idx]
+                        host_is_local = is_local(ip)
                         features = features_list[idx]
                         pkt_count, unique_ports, avg_size, pps = features
                         
@@ -156,7 +214,10 @@ def show_summary_and_export(captured_data, export_file=None, detect_anomalies=Fa
                         if unique_ports > mean_unique_ports * 2.0 and unique_ports > 2:
                             reasons.append("unusually high unique destination ports contacted (possible port scan)")
                         if avg_size > mean_avg_size * 2.0:
-                            reasons.append("unusually large average packet size (possible data exfiltration or large transfer)")
+                            if host_is_local:
+                                reasons.append("unusually large average packet size from a local device (possible data exfiltration or large upload)")
+                            else:
+                                reasons.append("unusually large average packet size from an external host (likely a download or streaming)")
                         if avg_size < mean_avg_size * 0.2:
                             reasons.append("unusually small average packet size (possible ping scan or light polling)")
                         if pps > mean_pps * 2.0:
@@ -329,6 +390,7 @@ def capture_packets(count=20, protocol_filter=None, interface=None, export_file=
                 protocol_plain = "other"
                 src_port = "N/A"
                 dst_port = "N/A"
+            direction = classify_direction(src_ip, dst_ip)
 
             # Add to list of captured packets for summary and export
             captured_packets_data.append({
@@ -339,7 +401,8 @@ def capture_packets(count=20, protocol_filter=None, interface=None, export_file=
                 "protocol": protocol_plain,
                 "source_port": src_port,
                 "destination_port": dst_port,
-                "size": packet_size
+                "size": packet_size,
+                "direction": direction
             })
 
             # Render to live table
