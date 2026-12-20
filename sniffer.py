@@ -8,6 +8,9 @@ from rich.table import Table
 from rich.live import Live
 from rich.panel import Panel
 
+MIN_PACKETS_PER_HOST = 5   # hosts with fewer packets are too little data to judge
+MIN_HOST = 5               # need enough hosts to define what "normal" looks like
+
 # Initialize the Rich Console objects. Console handles styled text printing to the terminal.
 console = Console()
 console_err = Console(stderr=True)
@@ -70,34 +73,53 @@ def show_summary_and_export(captured_data, export_file=None, detect_anomalies=Fa
                 ip_groups[ip] = []
             ip_groups[ip].append(pkt)
 
-        # We need at least 5 unique source IPs to establish a meaningful statistical baseline.
-        # Isolation Forest depends on comparing data distributions; too few samples leads to garbage outputs.
-        if len(ip_groups) < 5:
-            summary_text.append(f"  [yellow][*] Skipped: More data needed ({len(ip_groups)}/5 unique source IPs captured).[/yellow]")
+        # Build the per-source-IP feature table before fitting the model.
+        ip_list = []
+        features_list = []
+
+        # Engineer 4 features per source IP:
+        # 1. total packet count
+        # 2. unique destination ports contacted
+        # 3. average packet size
+        # 4. packets per second (using time spread)
+        for ip, pkts in ip_groups.items():
+            pkt_count = len(pkts)
+
+            # Guard 1: Exclude source IPs with fewer than MIN_PACKETS_PER_HOST (5) packets.
+            # Why: A host with only 1-4 packets doesn't provide enough data to characterize
+            # its behavior—its average packet size, port count, and rate are noisy and can
+            # skew the baseline or trigger false-positive anomalies.
+            if pkt_count < MIN_PACKETS_PER_HOST:
+                continue
+
+            unique_ports = len(set(p["destination_port"] for p in pkts if p["destination_port"] != "N/A"))
+            avg_size = sum(p["size"] for p in pkts) / pkt_count
+            epoch_times = [p["epoch_time"] for p in pkts]
+            time_spread = max(epoch_times) - min(epoch_times)
+
+            # Guard 2: Clamp the time span denominator to at least 1.0 second.
+            # Why: If a host's packets arrive within a few milliseconds (or the same timestamp),
+            # dividing by a tiny span inflates packets-per-second (or causes ZeroDivisionError),
+            # making a short normal burst look like a flooding attack.
+            pps = pkt_count / max(time_spread, 1.0)
+
+            ip_list.append(ip)
+            features_list.append([pkt_count, unique_ports, avg_size, pps])
+
+        # Guard 3: After excluding sparse hosts, ensure at least MIN_HOST (5) source IPs remain.
+        # Why: Isolation Forest detects outliers relative to the rest of the group. Checking
+        # this *after* Guard 1 avoids running on too few qualifying hosts (which would produce
+        # unreliable results or force normal traffic to look anomalous).
+        if len(ip_list) < MIN_HOST:
+            summary_text.append(
+                f"  [yellow][*] Skipped: More data needed for meaningful results "
+                f"({len(ip_list)}/{MIN_HOST} source IPs with {MIN_PACKETS_PER_HOST}+ packets captured).[/yellow]"
+            )
         else:
             try:
                 from sklearn.ensemble import IsolationForest
                 import numpy as np
-                
-                ip_list = []
-                features_list = []
-                
-                # Engineer 4 features per source IP:
-                # 1. total packet count
-                # 2. unique destination ports contacted
-                # 3. average packet size
-                # 4. packets per second (using time spread)
-                for ip, pkts in ip_groups.items():
-                    pkt_count = len(pkts)
-                    unique_ports = len(set(p["destination_port"] for p in pkts if p["destination_port"] != "N/A"))
-                    avg_size = sum(p["size"] for p in pkts) / pkt_count
-                    epoch_times = [p["epoch_time"] for p in pkts]
-                    time_spread = max(epoch_times) - min(epoch_times)
-                    pps = pkt_count / time_spread if time_spread > 0 else float(pkt_count)
-                    
-                    ip_list.append(ip)
-                    features_list.append([pkt_count, unique_ports, avg_size, pps])
-                
+
                 X = np.array(features_list)
                 
                 # Isolation Forest isolates anomalies by randomly partitioning features.
