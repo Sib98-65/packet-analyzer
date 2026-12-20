@@ -104,7 +104,7 @@ python sniffer.py --count 50 --export capture.csv
 python sniffer.py --count 100 --detect-anomalies
 ```
 
-Requires at least 5 unique source IPs in the capture for meaningful results; smaller captures will skip detection with a message explaining why.
+Requires at least 5 source IPs that each sent 5 or more packets; smaller or sparser captures skip detection with a message explaining why. Packet rate uses a minimum 1-second window so short bursts aren't mistaken for flooding.
 
 Press **Ctrl+C** at any time to stop capture early — a summary will still print and the CSV (if requested) will still save whatever was captured.
 
