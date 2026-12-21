@@ -2,7 +2,7 @@ import sys
 import argparse
 from datetime import datetime
 from collections import Counter
-from scapy.all import sniff, IP, IPv6, TCP, UDP, ICMP
+from scapy.all import sniff, IP, IPv6, TCP, UDP, ICMP, Ether, get_if_hwaddr, conf
 from rich.console import Console
 from rich.table import Table
 from rich.live import Live
@@ -114,6 +114,14 @@ def build_anomaly_alert(ip, features, baseline, host_is_local):
         details={"packets": pkt_count, "unique_ports": unique_ports, "avg_size": avg_size, "pps": pps},
     )
 
+def get_own_mac(interface=None):
+    """MAC address of the interface we capture on. Packets sent by this machine carry it."""
+    try:
+        mac = get_if_hwaddr(interface or conf.iface).lower()
+        return None if mac == "00:00:00:00:00:00" else mac
+    except Exception:
+        return None  # Without it, nothing is labeled "this machine"
+
 def show_summary_and_export(captured_data, export_file=None, detect_anomalies=False):
     """
     Computes summary statistics, performs ML anomaly detection, and exports captured data to a CSV file.
@@ -150,17 +158,18 @@ def show_summary_and_export(captured_data, export_file=None, detect_anomalies=Fa
     for proto, count in proto_counts.items():
         percentage = (count / total_packets) * 100
         summary_text.append(f"  • {proto}: [cyan]{count}[/cyan] ({percentage:.1f}%)")
-        
+
+    self_ips = {pkt["source_ip"] for pkt in captured_data if pkt.get("from_this_machine")}    
     direction_counts = Counter(pkt["direction"] for pkt in captured_data)
     summary_text.append("\n[bold magenta]Traffic Direction:[/bold magenta]")
     for d in ("outbound", "inbound", "internal", "external"):
         if direction_counts.get(d):
             summary_text.append(f"  • {d}: [cyan]{direction_counts[d]}[/cyan]")
-            
     summary_text.append("\n[bold magenta]Top 5 Talkers (Source IPs):[/bold magenta]")
     if top_talkers:
         for idx, (ip, count) in enumerate(top_talkers, 1):
-            summary_text.append(f"  {idx}. {ip} : [cyan]{count}[/cyan] packets")
+            tag = " [dim](this machine)[/dim]" if ip in self_ips else ""
+            summary_text.append(f"  {idx}. {ip} : [cyan]{count}[/cyan] packets{tag}")
     else:
         summary_text.append("  No IP packets captured.")
 
@@ -173,6 +182,8 @@ def show_summary_and_export(captured_data, export_file=None, detect_anomalies=Fa
         for pkt in captured_data:
             ip = pkt["source_ip"]
             if ip == "N/A":
+                continue
+            if ip in self_ips:
                 continue
             if ip not in ip_groups:
                 ip_groups[ip] = []
@@ -342,7 +353,7 @@ def capture_packets(count=20, protocol_filter=None, interface=None, export_file=
     # List of dicts to store capture details for CSV/Summary
     captured_packets_data = []
     packet_count = 0
-
+    own_mac = get_own_mac(interface)
     # Callback executed on each packet arrival
     def packet_callback(packet):
         nonlocal packet_count
@@ -418,6 +429,8 @@ def capture_packets(count=20, protocol_filter=None, interface=None, export_file=
                 protocol_plain = "other"
                 src_port = "N/A"
                 dst_port = "N/A"
+                
+            from_self = bool(own_mac) and packet.haslayer(Ether) and packet[Ether].src.lower() == own_mac
             direction = classify_direction(src_ip, dst_ip)
 
             # Add to list of captured packets for summary and export
@@ -430,7 +443,8 @@ def capture_packets(count=20, protocol_filter=None, interface=None, export_file=
                 "source_port": src_port,
                 "destination_port": dst_port,
                 "size": packet_size,
-                "direction": direction
+                "direction": direction,
+                "from_this_machine": from_self
             })
 
             # Render to live table
