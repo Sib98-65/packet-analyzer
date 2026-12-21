@@ -9,6 +9,7 @@ from rich.live import Live
 from rich.panel import Panel
 import ipaddress
 import socket
+from alerts import Alert, higher
 
 MIN_PACKETS_PER_HOST = 5   # hosts with fewer packets are too little data to judge
 MIN_HOST = 5               # need enough hosts to define what "normal" looks like
@@ -65,6 +66,53 @@ def classify_direction(src_ip, dst_ip):
     if dst_local:
         return "inbound"
     return "external"
+
+def build_anomaly_alert(ip, features, baseline, host_is_local):
+    """Turn one host flagged by Isolation Forest into an Alert with a plain-English explanation."""
+    pkt_count, unique_ports, avg_size, pps = features
+    m_count, m_ports, m_size, m_pps = baseline
+
+    findings = []   # what looks unusual
+    checks = []     # what to look at next
+    severity = "low"
+
+    if unique_ports > m_ports * 2.0 and unique_ports > 2:
+        findings.append(f"contacted {unique_ports} different ports, which looks like a port scan")
+        checks.append("check why this host is probing many ports")
+        severity = higher(severity, "high")
+    if avg_size > m_size * 2.0:
+        if host_is_local:
+            findings.append(f"sent unusually large packets (average {avg_size:.0f} bytes), a possible large upload or data exfiltration")
+            checks.append("check what this device is uploading and where it is going")
+            severity = higher(severity, "high")
+        else:
+            findings.append(f"sent unusually large packets (average {avg_size:.0f} bytes), most likely a download or streaming")
+            checks.append("confirm a device on your network asked for this content")
+            severity = higher(severity, "medium")
+    if pkt_count > m_count * 2.0:
+        findings.append(f"sent {pkt_count} packets, far more than other hosts")
+        checks.append("check whether this host is expected to be this busy")
+        severity = higher(severity, "medium")
+    if pps > m_pps * 2.0:
+        findings.append(f"sent {pps:.1f} packets per second, which can mean flooding or automated scanning")
+        checks.append("check whether a scheduled job or scanner is running")
+        severity = higher(severity, "medium")
+    if avg_size < m_size * 0.2:
+        findings.append(f"sent unusually small packets (average {avg_size:.0f} bytes), possibly a ping scan or light polling")
+        checks.append("check whether this is a monitoring tool or a scan")
+    if not findings:
+        findings.append("showed an unusual combination of traffic patterns")
+        checks.append("compare this host's traffic with its usual behavior")
+
+    return Alert(
+        kind="traffic_anomaly",
+        severity=severity,
+        host=ip,
+        what="; ".join(findings),
+        normal=f"other hosts averaged {m_count:.0f} packets, {m_ports:.0f} ports, {m_size:.0f} bytes per packet and {m_pps:.1f} packets/sec",
+        check="; ".join(checks),
+        details={"packets": pkt_count, "unique_ports": unique_ports, "avg_size": avg_size, "pps": pps},
+    )
 
 def show_summary_and_export(captured_data, export_file=None, detect_anomalies=False):
     """
@@ -206,29 +254,9 @@ def show_summary_and_export(captured_data, export_file=None, detect_anomalies=Fa
                         host_is_local = is_local(ip)
                         features = features_list[idx]
                         pkt_count, unique_ports, avg_size, pps = features
-                        
-                        reasons = []
-                        # Compare the flagged IP's metrics with the normal baseline (mean of inliers)
-                        if pkt_count > mean_pkt_count * 2.0:
-                            reasons.append("unusually high packet count (possible Denial of Service or heavy transmission)")
-                        if unique_ports > mean_unique_ports * 2.0 and unique_ports > 2:
-                            reasons.append("unusually high unique destination ports contacted (possible port scan)")
-                        if avg_size > mean_avg_size * 2.0:
-                            if host_is_local:
-                                reasons.append("unusually large average packet size from a local device (possible data exfiltration or large upload)")
-                            else:
-                                reasons.append("unusually large average packet size from an external host (likely a download or streaming)")
-                        if avg_size < mean_avg_size * 0.2:
-                            reasons.append("unusually small average packet size (possible ping scan or light polling)")
-                        if pps > mean_pps * 2.0:
-                            reasons.append("unusually high packet rate (possible flooding or automated scanning)")
-                            
-                        # If none of the simple rules trigger, it's flagged by a combination of factors
-                        if not reasons:
-                            reasons.append("unusual multi-feature combination of traffic patterns")
-                            
-                        explanation = ", ".join(reasons)
-                        summary_text.append(f"  [red]• IP: {ip}[/red] — {explanation}")
+                        baseline = (mean_pkt_count, mean_unique_ports, mean_avg_size, mean_pps)
+                        alert = build_anomaly_alert(ip, features, baseline, host_is_local)
+                        summary_text.append(alert.render())
                         anomalies_found = True
                         
                 if not anomalies_found:
