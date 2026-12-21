@@ -18,6 +18,7 @@ Built as a portfolio project to demonstrate practical networking, Python, and cy
 * **Graceful interrupt handling** — Ctrl+C mid-capture still saves data and shows a summary
 * **Anomaly detection** using scikit-learn (Isolation Forest) to flag source IPs showing potential port-scan or traffic-burst behavior
 * **Traffic direction awareness** — classifies each packet as outbound, inbound, or internal, so alerts distinguish a local device uploading from an external server streaming to you
+* **Plain-English alerts** — every finding has a severity, what happened, what normal looks like, and what to check next; the capturing machine is labeled and excluded so the tool doesn't accuse itself
 
 \---
 
@@ -120,6 +121,15 @@ Packet Analyzer — Protocol: tcp | Count: 10 | Interface: auto
 │  1  │ 192.168.1.5   │ 142.250.190.14│  TCP     │  54213    │  443        │  74    │
 └─────┴───────────────┴───────────────┴──────────┴───────────┴─────────────┴────────┘
 
+**Example alert:**
+```
+HIGH — 10.0.0.5
+    What: contacted 30 different ports, which looks like a port scan; sent unusually large packets (average 1400 bytes), a possible large upload or data exfiltration
+    Normal: other hosts averaged 10 packets, 3 ports, 500 bytes per packet and 5.0 packets/sec
+    Check: check why this host is probing many ports; check what this device is uploading and where it is going
+
+```
+
 Summary
 Total packets captured: 10
 Protocol breakdown: TCP 80% | UDP 20%
@@ -133,10 +143,14 @@ Total data captured: 6.2 KB
 
 ```
 packet-analyzer/
-├── sniffer.py          # Main sniffer script
+├── sniffer.py          # Capture, direction classification, anomaly detection
+├── alerts.py           # Alert class: severity + plain-English explanations
 ├── requirements.txt    # Python dependencies
+├── demo.gif            # Demo shown at the top of this README
+├── LICENSE
 ├── .gitignore
 └── README.md
+
 ```
 
 ## How It Works
@@ -148,16 +162,19 @@ Network Interface (Npcap/libpcap)
    Scapy sniff()  --->  BPF filter (protocol)
         |
         v
-  Packet Parser (IP / ports / protocol / size)
+  Packet Parser (IP / ports / protocol / size / direction)
         |
         +--->  Rich Live Table (real-time display)
         +--->  pandas DataFrame  --->  CSV export
-        +--->  Per-source-IP feature aggregation
+        +--->  Per-source-IP features (this machine excluded)
                       |
                       v
             Isolation Forest (anomaly detection)
-```
+                      |
+                      v
+            Alert (severity, what, normal, check) 
 
+```
 \---
 
 ## Development Notes
@@ -172,6 +189,18 @@ This project was built incrementally, using Antigravity's agentic coding assista
 4. Live terminal dashboard using `rich` (`Live` + `Table`) with color-coded protocols
 5. CSV export (`pandas`) and session summary statistics, with graceful Ctrl+C handling
 6. Anomaly detection using scikit-learn (Isolation Forest) — per-source-IP feature engineering (unique ports contacted, packet rate, average size) to flag possible port scans or traffic bursts
+7. Polish: LICENSE, demo GIF, and architecture diagram
+8. Anomaly-detection fixes: minimum 5 packets per host, minimum 5 qualifying hosts, 1-second minimum window for packet rate
+9. Traffic direction awareness (outbound / inbound / internal) using the `ipaddress` module
+10. Structured alerts with severity and plain-English explanations; capturing machine labeled and excluded from comparison
+
+\---
+
+## Known Limitations
+
+- With only a few qualifying hosts, Isolation Forest will always flag the most extreme one, so a single flag in a small capture is not proof of an attack. Detection is skipped when fewer than 5 hosts have enough traffic.
+- Local IPv6 detection assumes a /64 home prefix, and "this machine" labeling relies on matching the capture interface's MAC address. Both are best-effort.
+- Scapy is not built for high-throughput links, so this tool targets small networks, labs, and branch offices.
 
 \---
 
