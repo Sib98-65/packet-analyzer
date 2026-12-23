@@ -34,7 +34,7 @@ Built as a portfolio project to demonstrate practical networking, Python, and cy
 |scikit-learn|Anomaly detection *(planned)*|
 |[Npcap](https://npcap.com/)|Windows packet capture driver|
 
-Built using [Antigravity](https://antigravity.google) (Google's agentic IDE) as an AI-assisted development environment.
+Built with the help of [Antigravity](https://antigravity.google) (Google's agentic IDE) as an AI-assisted development environment.
 
 \---
 
@@ -179,9 +179,6 @@ Network Interface (Npcap/libpcap)
 ```
 \---
 
-## Development Notes
-
-This project was built incrementally, using Antigravity's agentic coding assistant with human review at each stage (Default security mode — manual review required for all terminal commands and file changes outside the working folder).
 
 **Build stages:**
 
