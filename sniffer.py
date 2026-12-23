@@ -10,6 +10,7 @@ from rich.panel import Panel
 import ipaddress
 import socket
 from alerts import Alert, higher
+from health import SensorHealthMonitor
 
 MIN_PACKETS_PER_HOST = 5   # hosts with fewer packets are too little data to judge
 MIN_HOST = 5               # need enough hosts to define what "normal" looks like
@@ -17,7 +18,6 @@ MIN_HOST = 5               # need enough hosts to define what "normal" looks lik
 # Initialize the Rich Console objects. Console handles styled text printing to the terminal.
 console = Console()
 console_err = Console(stderr=True)
-MIN_PACKETS_PER_HOST = 5
 
 # Ranges that count as "inside" your network: private IPv4, link-local, IPv6 unique-local.
 PRIVATE_NETWORKS = [ipaddress.ip_network(n) for n in (
@@ -313,7 +313,7 @@ def show_summary_and_export(captured_data, export_file=None, detect_anomalies=Fa
                 console_err.print(f"[bold red][-] Failed to export CSV: {csv_err}[/bold red]")
 
 
-def capture_packets(count=20, protocol_filter=None, interface=None, export_file=None, detect_anomalies=False):
+def capture_packets(count=20, protocol_filter=None, interface=None, export_file=None, detect_anomalies=False, stall_seconds=15):
     """
     Starts Scapy's packet sniffer and displays results in a live-updating table.
     - count: Number of packets to capture.
@@ -354,9 +354,16 @@ def capture_packets(count=20, protocol_filter=None, interface=None, export_file=
     captured_packets_data = []
     packet_count = 0
     own_mac = get_own_mac(interface)
+    monitor = SensorHealthMonitor(
+        interface_name=interface or "auto",
+        stall_seconds=stall_seconds,
+        filtered=protocol_filter is not None,
+        on_alert=lambda a: console.print(a.render()),
+    )
     # Callback executed on each packet arrival
     def packet_callback(packet):
         nonlocal packet_count
+        monitor.packet_seen()
         try:
             packet_count += 1
             packet_size = len(packet)
@@ -463,21 +470,32 @@ def capture_packets(count=20, protocol_filter=None, interface=None, export_file=
             pass
 
     try:
-        # Use rich.live.Live as a context manager for terminal UI refresh
-        with Live(table, console=console, refresh_per_second=4):
-            sniff(prn=packet_callback, count=count, store=False, filter=protocol_filter, iface=interface)
-        
-        console.print("\n[bold green][*] Packet capture complete.[/bold green]")
-        
-    except KeyboardInterrupt:
-        console.print("\n[bold yellow][*] Capture interrupted by user (Ctrl+C).[/bold yellow]")
-    except PermissionError:
+        try:
+            monitor.start()
+            # Use rich.live.Live as a context manager for terminal UI refresh
+            with Live(table, console=console, refresh_per_second=4):
+                sniff(prn=packet_callback, count=count, store=False, filter=protocol_filter, iface=interface)
+
+            console.print("\n[bold green][*] Packet capture complete.[/bold green]")
+
+        except KeyboardInterrupt:
+            console.print("\n[bold yellow][*] Capture interrupted by user (Ctrl+C).[/bold yellow]")
+    except PermissionError as e:
+        monitor.record_error(e)
         console_err.print("\n[bold red][-] Error: Insufficient permissions. Please run as Administrator.[/bold red]")
     except Exception as e:
+        monitor.record_error(e)
         console_err.print(f"\n[bold red][-] An error occurred: {e}[/bold red]")
     finally:
+        monitor.stop()
         # Show statistics summary and export data (runs on success, interrupt, or crash)
         show_summary_and_export(captured_packets_data, export_file, detect_anomalies)
+        console.print("\n[bold magenta]Sensor Health:[/bold magenta]")
+        if monitor.alerts:
+            for alert in monitor.alerts:
+                console.print(alert.render())
+        else:
+            console.print("  [green]No capture problems detected.[/green]")
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
@@ -510,7 +528,12 @@ if __name__ == '__main__':
         action="store_true",
         help="Enable machine learning-based anomaly detection on captured traffic (requires scikit-learn)"
     )
-    
+    parser.add_argument(
+        "--stall-seconds",
+        type=float,
+        default=15,
+        help="Alert if no packets arrive for this many seconds (0 turns it off; default: 15)"
+    )
     args = parser.parse_args()
     
     bpf_filter = None
@@ -525,5 +548,6 @@ if __name__ == '__main__':
         protocol_filter=bpf_filter,
         interface=args.interface,
         export_file=args.export,
-        detect_anomalies=args.detect_anomalies
+        detect_anomalies=args.detect_anomalies,
+        stall_seconds=args.stall_seconds
     )

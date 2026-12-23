@@ -19,6 +19,7 @@ Built as a portfolio project to demonstrate practical networking, Python, and cy
 * **Anomaly detection** using scikit-learn (Isolation Forest) to flag source IPs showing potential port-scan or traffic-burst behavior
 * **Traffic direction awareness** — classifies each packet as outbound, inbound, or internal, so alerts distinguish a local device uploading from an external server streaming to you
 * **Plain-English alerts** — every finding has a severity, what happened, what normal looks like, and what to check next; the capturing machine is labeled and excluded so the tool doesn't accuse itself
+* **Sensor health monitoring** — alerts when capture goes silent or stops with an error, so a blind sensor isn't mistaken for a quiet network
 
 \---
 
@@ -145,6 +146,7 @@ Total data captured: 6.2 KB
 packet-analyzer/
 ├── sniffer.py          # Capture, direction classification, anomaly detection
 ├── alerts.py           # Alert class: severity + plain-English explanations
+├── health.py           # Sensor health monitor
 ├── requirements.txt    # Python dependencies
 ├── demo.gif            # Demo shown at the top of this README
 ├── LICENSE
