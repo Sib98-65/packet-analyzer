@@ -1,0 +1,22 @@
+{
+  "zones": {
+    "router": ["192.168.0.1/32"],
+    "lan": ["192.168.0.0/24"]
+  },
+  "rules": [
+    {
+      "from": "lan",
+      "to": "router",
+      "ports": [21, 23],
+      "severity": "high",
+      "reason": "router management over FTP or Telnet sends passwords in plain text"
+    },
+    {
+      "from": "lan",
+      "to": "internet",
+      "ports": [21, 23],
+      "severity": "medium",
+      "reason": "FTP and Telnet should not leave this network"
+    }
+  ]
+}

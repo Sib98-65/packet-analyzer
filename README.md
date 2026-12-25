@@ -20,6 +20,8 @@ Built as a portfolio project to demonstrate practical networking, Python, and cy
 * **Traffic direction awareness** — classifies each packet as outbound, inbound, or internal, so alerts distinguish a local device uploading from an external server streaming to you
 * **Plain-English alerts** — every finding has a severity, what happened, what normal looks like, and what to check next; the capturing machine is labeled and excluded so the tool doesn't accuse itself
 * **Sensor health monitoring** — alerts when capture goes silent or stops with an error, so a blind sensor isn't mistaken for a quiet network
+* **Zone rules** - define network zones and forbidden paths in zones.json
+
 
 \---
 
@@ -130,6 +132,13 @@ HIGH — 10.0.0.5
     Check: check why this host is probing many ports; check what this device is uploading and where it is going
 
 ```
+**Zone rules:**
+
+1. Edit `zones.json` to match your network. It is checked automatically after each capture.
+2. `zones` maps a name to a list of networks. The most specific match wins.
+3. `internet` (non-local addresses) and `unzoned` (local, but in no zone) are built in.
+4. Each rule has `from`, `to`, and optionally `ports` (destination ports), `severity` and `reason`.
+5. A rule without `ports` also matches reply packets going in that direction.
 
 Summary
 Total packets captured: 10
@@ -147,6 +156,8 @@ packet-analyzer/
 ├── sniffer.py          # Capture, direction classification, anomaly detection
 ├── alerts.py           # Alert class: severity + plain-English explanations
 ├── health.py           # Sensor health monitor
+├── zones.py            # Zone rule checking
+├── zones.json          # Your zone and rules
 ├── requirements.txt    # Python dependencies
 ├── demo.gif            # Demo shown at the top of this README
 ├── LICENSE
@@ -161,20 +172,22 @@ packet-analyzer/
 Network Interface (Npcap/libpcap)
         |
         v
-   Scapy sniff()  --->  BPF filter (protocol)
+   Scapy sniff()  --->  BPF filter (protocol)          Sensor health monitor
+        |                                              (watches for silence/errors)
         |
         v
   Packet Parser (IP / ports / protocol / size / direction)
         |
         +--->  Rich Live Table (real-time display)
         +--->  pandas DataFrame  --->  CSV export
-        +--->  Per-source-IP features (this machine excluded)
-                      |
-                      v
-            Isolation Forest (anomaly detection)
-                      |
-                      v
-            Alert (severity, what, normal, check) 
+        +--->  Zone rules ------------------------------------+
+        +--->  Per-source-IP features (this machine excluded) |
+                      |                                       |
+                      v                                       |
+            Isolation Forest (anomaly detection)              |
+                      |                                       |
+                      v                                       |
+            Alert (severity, what, normal, check)<------------+
 
 ```
 \---
