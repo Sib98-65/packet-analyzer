@@ -1,4 +1,4 @@
-# Packet Analyzer
+# PacketHound
 
 A lightweight network watchdog built with Python and Scapy. It captures live traffic, shows it in a terminal dashboard, and raises plain-English alerts for unusual hosts, forbidden connections and a sensor that has gone blind.
 
@@ -54,8 +54,8 @@ Built with the help of [Antigravity](https://antigravity.google) (Google's agent
 
 ```bash
 # Clone the repo
-git clone https://github.com/<your-username>/packet-analyzer.git
-cd packet-analyzer
+git clone https://github.com/Sib98-65/PacketHound.git
+cd PacketHound
 
 # Create and activate a virtual environment
 python3 -m venv venv
@@ -170,7 +170,7 @@ Total data captured: 6.2 KB
 ## Project Structure
 
 ```
-packet-analyzer/
+PacketHound/
 ├── sniffer.py          # Capture, direction classification, anomaly detection
 ├── alerts.py           # Alert class: severity + plain-English explanations
 ├── health.py           # Sensor health monitor
