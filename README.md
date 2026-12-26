@@ -151,6 +151,13 @@ HIGH — 10.0.0.5
 ***Exfiltration watch:**
 Runs after each capture. It alerts when a local device sends at least 3x more than it receives from one external destination, and either sends 1 MB or more, or sends 200 KB or more across six or more 10-second windows. Thresholds and approved destinations are set at the top of exfil.py.
 
+Running the test :
+
+```bash
+python -m unittest -v
+```
+The tests use made-up packets, so they need no network or Administrator rights. They cover direction classification, alerts, the small-sample anomaly guard, sensor health, zone rules and exfiltration. They do not cover live capture or packet parsing.
+
 Summary
 Total packets captured: 10
 Protocol breakdown: TCP 80% | UDP 20%
@@ -170,6 +177,7 @@ packet-analyzer/
 ├── zones.py            # Zone rule checking
 ├── zones.json          # Your zone and rules
 ├── exfil.py            # Exfiltration watch
+├── test_analyzer.py    # Unit tests
 ├── requirements.txt    # Python dependencies
 ├── demo.gif            # Demo shown at the top of this README
 ├── LICENSE
