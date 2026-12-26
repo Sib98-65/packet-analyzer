@@ -1,6 +1,6 @@
 # Packet Analyzer
 
-A command-line network packet sniffer and analyzer built with Python and Scapy. Captures live network traffic, displays it in a real-time terminal dashboard, and exports session data with summary statistics.
+A lightweight network watchdog built with Python and Scapy. It captures live traffic, shows it in a terminal dashboard, and raises plain-English alerts for unusual hosts, forbidden connections and a sensor that has gone blind.
 
 !\[Demo](Demo.gif)
 
@@ -21,6 +21,7 @@ Built as a portfolio project to demonstrate practical networking, Python, and cy
 * **Plain-English alerts** — every finding has a severity, what happened, what normal looks like, and what to check next; the capturing machine is labeled and excluded so the tool doesn't accuse itself
 * **Sensor health monitoring** — alerts when capture goes silent or stops with an error, so a blind sensor isn't mistaken for a quiet network
 * **Zone rules** - define network zones and forbidden paths in zones.json
+* **Exfiltration watch** - flags large or slow, steady uploads using only size, direction and timing
 
 
 \---
@@ -109,6 +110,12 @@ python sniffer.py --count 50 --export capture.csv
 python sniffer.py --count 100 --detect-anomalies
 ```
 
+**For stall alerts:**
+
+```bash
+python sniffer.py --count 1000 --stall-seconds 10  
+```
+
 Requires at least 5 source IPs that each sent 5 or more packets; smaller or sparser captures skip detection with a message explaining why. Packet rate uses a minimum 1-second window so short bursts aren't mistaken for flooding.
 
 Press **Ctrl+C** at any time to stop capture early — a summary will still print and the CSV (if requested) will still save whatever was captured.
@@ -140,6 +147,10 @@ HIGH — 10.0.0.5
 4. Each rule has `from`, `to`, and optionally `ports` (destination ports), `severity` and `reason`.
 5. A rule without `ports` also matches reply packets going in that direction.
 
+```
+***Exfiltration watch:**
+Runs after each capture. It alerts when a local device sends at least 3x more than it receives from one external destination, and either sends 1 MB or more, or sends 200 KB or more across six or more 10-second windows. Thresholds and approved destinations are set at the top of exfil.py.
+
 Summary
 Total packets captured: 10
 Protocol breakdown: TCP 80% | UDP 20%
@@ -158,6 +169,7 @@ packet-analyzer/
 ├── health.py           # Sensor health monitor
 ├── zones.py            # Zone rule checking
 ├── zones.json          # Your zone and rules
+├── exfil.py            # Exfiltration watch
 ├── requirements.txt    # Python dependencies
 ├── demo.gif            # Demo shown at the top of this README
 ├── LICENSE
@@ -181,6 +193,7 @@ Network Interface (Npcap/libpcap)
         +--->  Rich Live Table (real-time display)
         +--->  pandas DataFrame  --->  CSV export
         +--->  Zone rules ------------------------------------+
+        +---> Exfiltration watch -----------------------------+
         +--->  Per-source-IP features (this machine excluded) |
                       |                                       |
                       v                                       |
@@ -213,6 +226,7 @@ Network Interface (Npcap/libpcap)
 - With only a few qualifying hosts, Isolation Forest will always flag the most extreme one, so a single flag in a small capture is not proof of an attack. Detection is skipped when fewer than 5 hosts have enough traffic.
 - Local IPv6 detection assumes a /64 home prefix, and "this machine" labeling relies on matching the capture interface's MAC address. Both are best-effort.
 - Scapy is not built for high-throughput links, so this tool targets small networks, labs, and branch offices.
+- Exfiltration thresholds are fixed, judged per destination within one capture. Uploads split across many addresses can be missed, and backups or video calls can trigger alerts.
 
 \---
 

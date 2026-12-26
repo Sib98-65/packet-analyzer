@@ -12,6 +12,7 @@ import socket
 from alerts import Alert, higher
 from health import SensorHealthMonitor
 from zones import report_zone_violations
+from exfil import report_exfiltration
 
 MIN_PACKETS_PER_HOST = 5   # hosts with fewer packets are too little data to judge
 MIN_HOST = 5               # need enough hosts to define what "normal" looks like
@@ -498,6 +499,7 @@ def capture_packets(count=20, protocol_filter=None, interface=None, export_file=
         else:
             console.print("  [green]No capture problems detected.[/green]")
         report_zone_violations(captured_packets_data, is_local, console)
+        report_exfiltration(captured_packets_data, console)
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
